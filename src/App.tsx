@@ -20,14 +20,14 @@ export default function Home(){
  async function open(input:string){
  msg("");wait(true)
  try{
- const u=new URL(input.trim().replace(/^(www\.)?tuthienbao\.com/i,"https://tuthienbao.com")),id=u.searchParams.get("t"),page=u.searchParams.get("page")||"1"
- if(!/^(www\.)?tuthienbao\.com$/i.test(u.hostname)||!id||!/^\d+$/.test(id)||!/^\d+$/.test(page)||!u.pathname.endsWith("/showthread.php"))throw new TypeError()
- const target=base+id+(page==="1"?"":"&page="+page)
+ const u=new URL(input.trim().replace(/^(www\.)?tuthienbao\.com/i,"https://tuthienbao.com")),key=u.searchParams.has("p")?"p":"t",id=u.searchParams.get(key),page=u.searchParams.get("page")||"1"
+ if(!/^(www\.)?tuthienbao\.com$/i.test(u.hostname)||!id||!/^\d{1,10}$/.test(id)||!/^\d{1,4}$/.test(page)||!u.pathname.endsWith("/showthread.php"))throw new TypeError()
+ const target=(key==="p"?base.replace("?t=","?p="):base)+id+(page==="1"?"":"&page="+page)
  const data=target===first?{title:"Chạm Mặt Thần Tượng · Tập 1",images:Array.from({length:81},(_,i)=>"/tap1/"+String(i+1).padStart(4,"0")+".jpg")}:await fetch("/api/book?"+target.split("?")[1]).then(r=>r.json()).catch(()=>({error:"Không kết nối được máy chủ. Hãy thử lại."}))
  if(!data.images?.length)throw Error(data.error||"Bài không có ảnh.")
  start.current=Math.min(past.find(x=>x.url===target)?.pos||0,data.images.length-1)
  go(start.current);setUrl(target);show({...data,url:target});focus(false);toggle(false)
- }catch(e){msg(e instanceof TypeError?"Dán link bài TuThienBao dạng showthread.php?t=…":(e as Error).message)}finally{wait(false)}
+ }catch(e){msg(e instanceof TypeError?"Dán link bài TuThienBao dạng showthread.php?t=… hoặc showthread.php?p=…":(e as Error).message)}finally{wait(false)}
  }
  function jump(n:number){const el=document.querySelectorAll('article')[n];if(el){el.scrollIntoView();go(n)}}
  useEffect(()=>{
