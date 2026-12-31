@@ -1,10 +1,11 @@
 export async function GET(req:Request){
- const u=new URL(req.url),id=u.searchParams.get("t")||"",page=u.searchParams.get("page")||"1"
+ const u=new URL(req.url),key=u.searchParams.has("p")?"p":"t",id=u.searchParams.get(key)||"",page=u.searchParams.get("page")||"1"
  if(!/^\d{1,10}$/.test(id)||!/^\d{1,4}$/.test(page))return new Response(null,{status:400})
  // Danh sách ảnh đã xác minh từ mục truyện 378. Chỉ dùng cho trang đầu.
- if(Number(page)===1 && catalog[id]) return Response.json(catalog[id])
- const url="https://tuthienbao.com/forum/showthread.php?t="+id+(page==="1"?"":"&page="+page)
+ if(key==="t" && Number(page)===1 && catalog[id]) return Response.json(catalog[id])
+ const url="https://tuthienbao.com/forum/showthread.php?"+key+"="+id+(page==="1"?"":"&page="+page)
  try{
+ let threadId = key==="t" ? id : ""
  let target = new URL(url)
  const signal=AbortSignal.timeout(20000)
  let res: Response
@@ -14,8 +15,14 @@ export async function GET(req:Request){
    const location=res.headers.get("location")
    if(!location||hop>=3) return Response.json({error:"Diễn đàn chuyển hướng quá nhiều lần."},{status:502})
    const next=new URL(location,target)
-   if(!["https://tuthienbao.com","https://www.tuthienbao.com"].includes(next.origin)||next.username||next.password||next.pathname!=="/forum/showthread.php"||next.searchParams.get("t")!==id)
+   const t=next.searchParams.get("t"), p=next.searchParams.get("p")
+   const valid=threadId ? t===threadId : (p===null||p===id) && (t===null?p===id:/^\d{1,10}$/.test(t))
+   if(!["https://tuthienbao.com","https://www.tuthienbao.com"].includes(next.origin)||next.username||next.password||next.pathname!=="/forum/showthread.php"||!valid)
      return Response.json({error:"Bài viết chuyển sang trang khác hoặc cần đăng nhập."},{status:502})
+   if(t) threadId=t
+   if(threadId && !p && (next.searchParams.get("page")||"1")==="1" && catalog[threadId])
+     return Response.json(catalog[threadId])
+   next.hash=""
    target=next
  }
  if(!res.ok)return Response.json({error:"TuThienBao trả về HTTP "+res.status+" cho bài "+id+"."},{status:502})
@@ -29,7 +36,7 @@ export async function GET(req:Request){
  for(const m of post.matchAll(/<img\b[^>]*>/gi)){
  const src=m[0].match(/\bdata-(?:original|src)=["']([^"']+)/i)?.[1]||m[0].match(/\bsrc\s*=\s*["']([^"']+)/i)?.[1]
  if(!src||/\/(?:smilies|avatars|icons|buttons|misc|statusicon)\/|\.gif(?:$|\?)/i.test(src))continue
- try{const x=new URL(decode(src),url);if(/^https?:$/.test(x.protocol)&&!x.username&&!x.password){x.protocol="https:";images.add(x.href)}}catch{}
+ try{const x=new URL(decode(src),target);if(/^https?:$/.test(x.protocol)&&!x.username&&!x.password){x.protocol="https:";images.add(x.href)}}catch{}
  }
  }
  if(!images.size) return Response.json({error:"Không tìm thấy ảnh truyện công khai trong bài này."},{status:422})
