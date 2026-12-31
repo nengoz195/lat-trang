@@ -14,19 +14,40 @@ function Scan({src,mode,index}:{src:string,mode:string,index:number}){
  </article>
 }
 export default function Home(){
- const [url,setUrl]=useState(first),[book,show]=useState<Book|null>(null),[past,save]=useState<Entry[]>([]),[busy,wait]=useState(false),[error,msg]=useState(""),[pos,go]=useState(0),[light,theme]=useState(false),[mode,change]=useState("left"),[options,toggle]=useState(false),[hide,focus]=useState(false)
+ const [url,setUrl]=useState(""),[book,show]=useState<Book|null>(null),[past,save]=useState<Entry[]>([]),[busy,wait]=useState(false),[error,msg]=useState(""),[pos,go]=useState(0),[light,theme]=useState(false),[mode,change]=useState("left"),[options,toggle]=useState(false),[hide,focus]=useState(false)
  const start=useRef(0)
- useEffect(()=>{try{const v=JSON.parse(localStorage.latTrang||"[]");save(v);if(v.length)setUrl(v[0].url);theme(localStorage.theme==="light");change(localStorage.readMode||"left")}catch{}},[])
+ useEffect(()=>{try{const v=JSON.parse(localStorage.latTrang||"[]");if(Array.isArray(v))save(v);theme(localStorage.theme==="light");change(localStorage.readMode||"left")}catch{}},[])
+ const [notice,notify]=useState("")
+ async function clearReader(){
+   if(busy || !window.confirm("Xóa link, lịch sử và vị trí đọc trên thiết bị này? Cài đặt đọc sẽ được giữ lại."))return
+   wait(true);notify("");msg("");setUrl("");start.current=0;go(0);save([])
+   try{
+     localStorage.removeItem("latTrang")
+     if("caches" in window){
+       for(const name of await window.caches.keys()){
+         const cache=await window.caches.open(name)
+         for(const request of await cache.keys()){
+           const u=new URL(request.url)
+           if(u.origin===location.origin && (u.pathname==="/api/book" || u.pathname.startsWith("/tap1/")))
+             await cache.delete(request)
+         }
+       }
+     }
+     notify("Đã xóa dữ liệu đọc trên thiết bị này.")
+   }catch{msg("Không thể xóa hết dữ liệu. Hãy kiểm tra quyền lưu trữ của trang.")}
+   finally{wait(false)}
+ }
  async function open(input:string){
+ notify("")
  msg("");wait(true)
  try{
  const u=new URL(input.trim().replace(/^(www\.)?tuthienbao\.com/i,"https://tuthienbao.com")),key=u.searchParams.has("p")?"p":"t",id=u.searchParams.get(key),page=u.searchParams.get("page")||"1"
  if(!/^(www\.)?tuthienbao\.com$/i.test(u.hostname)||!id||!/^\d{1,10}$/.test(id)||!/^\d{1,4}$/.test(page)||!u.pathname.endsWith("/showthread.php"))throw new TypeError()
  const target=(key==="p"?base.replace("?t=","?p="):base)+id+(page==="1"?"":"&page="+page)
- const data=target===first?{title:"Chạm Mặt Thần Tượng · Tập 1",images:Array.from({length:81},(_,i)=>"/tap1/"+String(i+1).padStart(4,"0")+".jpg")}:await fetch("/api/book?"+target.split("?")[1]).then(r=>r.json()).catch(()=>({error:"Không kết nối được máy chủ. Hãy thử lại."}))
+ const data=target===first?{title:"Chạm Mặt Thần Tượng · Tập 1",images:Array.from({length:81},(_,i)=>"/tap1/"+String(i+1).padStart(4,"0")+".jpg")}:await fetch("/api/book?"+target.split("?")[1],{cache:"no-store"}).then(r=>r.json()).catch(()=>({error:"Không kết nối được máy chủ. Hãy thử lại."}))
  if(!data.images?.length)throw Error(data.error||"Bài không có ảnh.")
  start.current=Math.min(past.find(x=>x.url===target)?.pos||0,data.images.length-1)
- go(start.current);setUrl(target);show({...data,url:target});focus(false);toggle(false)
+ go(start.current);setUrl("");show({...data,url:target});focus(false);toggle(false)
  }catch(e){msg(e instanceof TypeError?"Dán link bài TuThienBao dạng showthread.php?t=… hoặc showthread.php?p=…":(e as Error).message)}finally{wait(false)}
  }
  function jump(n:number){const el=document.querySelectorAll('article')[n];if(el){el.scrollIntoView();go(n)}}
@@ -45,8 +66,10 @@ export default function Home(){
  {!book?<div className="home"><header><b><BookOpen/> Lật Trang</b>{lightBtn}</header>
  <div className="hero"><section><small>TRÌNH ĐỌC TUTHIENBAO</small><h1>Đọc truyện<br/>từng <em>trang đơn.</em></h1>
  <p>Dán link truyện để tự tách trang đôi. Cuộn xuống để đọc ngay trên điện thoại.</p>
- <form onSubmit={e=>{e.preventDefault();open(url)}}><label><Link2/><input aria-label="Link truyện" placeholder="Dán link TuThienBao" autoComplete="off" onFocus={e=>e.target.select()} value={url} onChange={e=>setUrl(e.target.value)}/>{url&&<button type="button" aria-label="Xóa link" onClick={()=>setUrl("")}><X/></button>}</label>
+ <form onSubmit={e=>{e.preventDefault();open(url)}}><label><Link2/><input aria-label="Link truyện" placeholder="Dán link TuThienBao" autoComplete="off" onFocus={e=>e.target.select()} value={url} disabled={busy} onChange={e=>{notify("");msg("");setUrl(e.target.value)}}/>{url&&<button type="button" aria-label="Xóa link" disabled={busy} onClick={()=>{setUrl("");msg("")}}><X/></button>}</label>
  <button className="cta" disabled={busy||!url.trim()}><BookOpenText/>{busy?"Đang mở…":past.some(x=>x.url===url)?"Đọc tiếp":"Đọc ngay"}</button></form>
+ <button type="button" style={{margin:"6px auto 0",fontSize:14}} disabled={busy} onClick={clearReader}><RotateCw size={16}/>Xóa cache và lịch sử</button>
+ {notice&&<p role="status">{notice}</p>}
  {error&&<p role="alert">{error}</p>}</section>
  <button className="art" aria-label="Đọc Chạm Mặt Thần Tượng tập 1" disabled={busy} onClick={()=>open(first)}><span className="sheet"/><img src="/tap1/0001.jpg" alt="Chạm Mặt Thần Tượng"/><strong>Tập 1</strong></button></div>
  {!!past.length&&<aside><b><History/> Đọc gần đây</b>{past.map(x=><button disabled={busy} key={x.url} onClick={()=>open(x.url)}>{x.title}<span>Ảnh {x.pos+1}</span></button>)}</aside>}</div>:
