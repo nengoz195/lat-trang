@@ -35,7 +35,7 @@ export async function archive(file:File){
   })
  })
 }
-export async function scanLens(src:string,order:string){
+export async function prepareImage(src:string){
  const img=await createImageBitmap(await getImage(src))
  const canvas=document.createElement('canvas')
  const scale=Math.min(1,2400/Math.max(img.width,img.height))
@@ -43,8 +43,12 @@ export async function scanLens(src:string,order:string){
  const ctx=canvas.getContext("2d")!
  ctx.fillStyle="white";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);img.close()
  const body=await new Promise<Blob>((ok,no)=>canvas.toBlob(b=>b?ok(b):no(Error("Không chuyển được ảnh.")),"image/jpeg",.9))
+ return {body,canvas}
+}
+export async function scanLens(src:string,order:string){
+ const {body,canvas}=await prepareImage(src)
  const res=await fetch("/api/lens",{method:"POST",headers:{"x-order":order,"x-width":String(canvas.width),"x-height":String(canvas.height)},body})
- const data=await res.json()
+ const data=await res.json().catch(()=>{throw Error("Worker không trả kết quả OCR (HTTP "+res.status+"). Kiểm tra bản triển khai.")})
  if(!data.result)throw Error(data.error||"Không quét được ảnh.")
  return data.result
 }
