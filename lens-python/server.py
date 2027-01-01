@@ -17,8 +17,16 @@ LIMIT = 4200000
 
 async def recognize(jpeg):
     async with LensAPI() as api:
-        data = await asyncio.wait_for(api.process_image(jpeg), timeout=50)
-        return (data.get("ocr_text") or "").strip()
+        data = await asyncio.wait_for(api.process_image(jpeg, output_format="blocks"), timeout=50)
+        regions = []
+        for block in data.get("text_blocks") or []:
+            text = (block.get("text") or "").strip()
+            if not text:
+                continue
+            box = block["geometry"]
+            x,y,w,h = (box[k] for k in ("center_x","center_y","width","height"))
+            regions.append({"original":text,"box":[round(1000*v) for v in (y-h/2,x-w/2,y+h/2,x+w/2)]})
+        return "\n".join(i["original"] for i in regions),regions
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):
@@ -73,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return self.reply(400,error="JPEG bị lỗi hoặc vượt 2400 px.")
             try:
-                text=asyncio.run(recognize(jpeg))
+                text,regions=asyncio.run(recognize(jpeg))
             except TimeoutError:
                 return self.reply(504,error="Google Lens quá thời gian chờ.")
             except Exception as exc:
@@ -81,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(502,error="Lens Python gặp lỗi "+type(exc).__name__+". Kiểm tra kết nối Google.")
             if not text:
                 return self.reply(422,error="Google Lens không tìm thấy chữ trong ảnh.")
-            return self.reply(200,result=text)
+            return self.reply(200,result=text,regions=regions)
         finally:
             SLOTS.release()
 

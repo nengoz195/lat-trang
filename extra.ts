@@ -23,7 +23,7 @@ export async function pageImage(req:Request){
 }
 
 // Public Lens web output is not a stable API. Never evaluate remote scripts.
-export function readLens(html:string,right:boolean){
+export function readLens(html:string,right:boolean,regions:any[]=[]){
  for(const block of html.split(/AF_initDataCallback\s*\(\s*/).slice(1)){
   try{
    const raw=block.split(/\s*\)\s*;?\s*<\/script\s*>/i,1)[0].trim().replace(/\)\s*;?$/,"")
@@ -32,19 +32,22 @@ export function readLens(html:string,right:boolean){
    try{data=array?JSON.parse(array):JSON5.parse(raw).data}
    catch{data=array?JSON5.parse(array):null}
    const full=data?.[3]
-   const rows:{text:string,x:number,y:number}[]=[]
+   const rows:{text:string,x:number,y:number,w:number,h:number}[]=[]
    const segments=full?.[4]?.[0]?.[0]
    const boxes=data?.[2]?.[3]?.[0]?.filter?.((b:any)=>String(b?.[11]).startsWith("text:"))||[]
    if(Array.isArray(segments))segments.forEach((text:any,i:number)=>{
     const box=boxes[i]?.[1]
-    if(typeof text==="string"&&text.trim())rows.push({text:text.trim(),x:box?.[0]??0,y:box?.[1]??i})
+    if(typeof text==="string"&&text.trim())rows.push({text:text.trim(),x:box?.[0]??0,y:box?.[1]??i,w:box?.[2],h:box?.[3]})
    })
    if(!rows.length)for(const group of full?.[2]?.[0]||[])for(const part of group?.[0]||[]){
     if(!Array.isArray(part?.[0]))continue
     const text=part[0].map((v:any)=>v[0]+(v[3]||"")).join("").trim()
-    if(text)rows.push({text,x:part[1]?.[1]||0,y:part[1]?.[0]??rows.length})
+    if(text)rows.push({text,x:part[1]?.[1]+part[1]?.[2]/2,y:part[1]?.[0]+part[1]?.[3]/2,w:part[1]?.[2],h:part[1]?.[3]})
    }
-   if(rows.length)return rows.sort((a,b)=>Math.round(a.y*18)-Math.round(b.y*18)||(right?b.x-a.x:a.x-b.x)).map(r=>r.text).join("\n")
+   if(rows.length)return rows.sort((a,b)=>Math.round(a.y*18)-Math.round(b.y*18)||(right?b.x-a.x:a.x-b.x)).map(({x,y,w,h,text})=>{
+     if(w>0&&h>0)regions.push({original:text,box:[y-h/2,x-w/2,y+h/2,x+w/2].map(v=>Math.round(v*1000))})
+     return text
+    }).join("\n")
   }catch{}
  }
  return ""
@@ -72,8 +75,8 @@ async function lens(req:Request){
     try{const j=JSON.parse(html.trim().replace(/^\)\]\}'\s*/,""));location=j.url||j.redirectUrl}catch{}
    }
    if(!location){
-    const result=readLens(html,req.headers.get("x-order")==="right")
-    if(result)return Response.json({result},{headers:{"Cache-Control":"no-store"}})
+    const regions:any[]=[];const result=readLens(html,req.headers.get("x-order")==="right",regions)
+    if(result)return Response.json({result,regions},{headers:{"Cache-Control":"no-store"}})
     if(/<title>[^<]*(?:unusual traffic|before you continue|consent)|<form[^>]+(?:captcha|consent\.google)/i.test(html))return fail("Google cần xác minh trên trình duyệt. Hãy dùng Lens trên điện thoại.",502)
     return fail(html.includes("AF_initDataCallback")?"Không trích được chữ từ kết quả Lens. Có thể ảnh ít chữ hoặc Google đã đổi định dạng.":"Google Lens không trả dữ liệu OCR đọc được.",502)
    }

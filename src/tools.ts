@@ -50,5 +50,5 @@ export async function scanLens(src:string,order:string){
  const res=await fetch("/api/lens",{method:"POST",headers:{"x-order":order,"x-width":String(canvas.width),"x-height":String(canvas.height)},body})
  const data=await res.json().catch(()=>{throw Error("Worker không trả kết quả OCR (HTTP "+res.status+"). Kiểm tra bản triển khai.")})
  if(!data.result)throw Error(data.error||"Không quét được ảnh.")
- return data.result
+ return data
 }
