@@ -1,3 +1,4 @@
+import {scanRequest,pageImage} from "./extra"
 import {drive} from "./drive"
 export async function GET(req:Request){
  const u=new URL(req.url),key=u.searchParams.has("p")?"p":"t",id=u.searchParams.get(key)||"",page=u.searchParams.get("page")||"1"
@@ -50,6 +51,9 @@ export async function GET(req:Request){
 
 export default {
   fetch(request: Request, env: {DRIVE_API_KEY?:string} = {}) {
+    const path=new URL(request.url).pathname
+    if(path==="/api/lens"&&request.method==="POST")return scanRequest(request)
+    if(path==="/api/image"&&request.method==="GET")return pageImage(request)
     if(new URL(request.url).pathname==="/api/drive" && request.method==="GET")return drive(request,env.DRIVE_API_KEY)
     if (new URL(request.url).pathname !== "/api/book") return new Response("Not found",{status:404})
     if (request.method !== "GET") return new Response(null,{status:405})
