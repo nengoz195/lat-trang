@@ -1,3 +1,4 @@
+import {drive} from "./drive"
 export async function GET(req:Request){
  const u=new URL(req.url),key=u.searchParams.has("p")?"p":"t",id=u.searchParams.get(key)||"",page=u.searchParams.get("page")||"1"
  if(!/^\d{1,10}$/.test(id)||!/^\d{1,4}$/.test(page))return new Response(null,{status:400})
@@ -48,7 +49,8 @@ export async function GET(req:Request){
 }
 
 export default {
-  fetch(request: Request) {
+  fetch(request: Request, env: {DRIVE_API_KEY?:string} = {}) {
+    if(new URL(request.url).pathname==="/api/drive" && request.method==="GET")return drive(request,env.DRIVE_API_KEY)
     if (new URL(request.url).pathname !== "/api/book") return new Response("Not found",{status:404})
     if (request.method !== "GET") return new Response(null,{status:405})
     return GET(request)
