@@ -1,4 +1,4 @@
-type Item={id:string,name:string,mimeType:string,resourceKey?:string}
+type Item={md5Checksum?:string,id:string,name:string,mimeType:string,resourceKey?:string}
 const folderType="application/vnd.google-apps.folder"
 const valid=(s:string)=>/^[\w-]{8,160}$/.test(s)
 const error=(message:string)=>Response.json({error:message},{status:422})
@@ -37,7 +37,7 @@ export async function drive(request:Request,key?:string){
      if(meta.ok)title=(await meta.json() as {name:string}).name||title
      let token=""
      for(let page=0;page<25;page++){
-       const params=new URLSearchParams({q:"'"+id+"' in parents and trashed = false",fields:"nextPageToken,files(id,name,mimeType,resourceKey)",pageSize:"100",supportsAllDrives:"true",includeItemsFromAllDrives:"true"})
+       const params=new URLSearchParams({q:"'"+id+"' in parents and trashed = false",fields:"nextPageToken,files(id,name,mimeType,resourceKey,md5Checksum)",pageSize:"100",supportsAllDrives:"true",includeItemsFromAllDrives:"true"})
        if(token)params.set("pageToken",token)
        const res=await fetch(api+"?"+params,{headers,signal,redirect:"error"})
        if(!res.ok)return error("Drive không trả về danh sách. Kiểm tra quyền xem, API key và hạn mức Google Drive API.")
@@ -56,7 +56,7 @@ export async function drive(request:Request,key?:string){
      if(!entries.length)return error("Không thấy tệp công khai. Kiểm tra quyền xem hoặc thêm DRIVE_API_KEY vào Worker.")
    }
    const images:string[]=[],links:{name:string,url:string}[]=[]
-   const seen=new Set<string>()
+   const seen=new Set<string>(), content=new Set<string>()
    const sort=new Intl.Collator("vi",{numeric:true,sensitivity:"base"})
    for(const f of entries.sort((a,b)=>sort.compare(a.name,b.name))){
      if(!valid(f.id)||seen.has(f.id))continue
@@ -66,6 +66,10 @@ export async function drive(request:Request,key?:string){
      if(folder||f.mimeType==="application/pdf"||/\.pdf$/i.test(f.name)){
        links.push({name:f.name,url:"https://drive.google.com/"+(folder?"drive/folders/"+f.id:"file/d/"+f.id+"/view")+(resource?"?"+resource:"")})
      }else if(/^image\/(jpeg|png|webp|gif|avif|bmp|unknown)$/i.test(f.mimeType)){
+       if(f.md5Checksum){
+         if(content.has(f.md5Checksum))continue
+         content.add(f.md5Checksum)
+       }
        images.push("https://drive.google.com/thumbnail?id="+f.id+"&sz=w3000"+(resource?"&"+resource:""))
      }
    }

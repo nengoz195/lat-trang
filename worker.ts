@@ -1,4 +1,5 @@
-import {scanRequest,pageImage} from "./extra"
+import {pageImage} from "./extra"
+import {unique} from "./src/unique"
 import {drive} from "./drive"
 export async function GET(req:Request){
  const u=new URL(req.url),key=u.searchParams.has("p")?"p":"t",id=u.searchParams.get(key)||"",page=u.searchParams.get("page")||"1"
@@ -42,7 +43,7 @@ export async function GET(req:Request){
  }
  }
  if(!images.size) return Response.json({error:"Không tìm thấy ảnh truyện công khai trong bài này."},{status:422})
- return Response.json({title,images:[...images].slice(0,1000)})
+ return Response.json({title,images:unique([...images],s=>s).slice(0,1000)})
  }catch(e){
  const reason=e instanceof Error ? e.name : "Error"
  console.warn("TuThienBao",id,reason)
@@ -52,7 +53,6 @@ export async function GET(req:Request){
 export default {
   fetch(request: Request, env: {DRIVE_API_KEY?:string} = {}) {
     const path=new URL(request.url).pathname
-    if(path==="/api/lens"&&request.method==="POST")return scanRequest(request)
     if(path==="/api/image"&&request.method==="GET")return pageImage(request)
     if(new URL(request.url).pathname==="/api/drive" && request.method==="GET")return drive(request,env.DRIVE_API_KEY)
     if (new URL(request.url).pathname !== "/api/book") return new Response("Not found",{status:404})

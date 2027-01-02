@@ -1,4 +1,4 @@
-const shell="lat-reader-2"
+const shell="lat-reader-4"
 self.addEventListener("install",e=>e.waitUntil((async()=>{
  const cache=await caches.open(shell)
  const res=await fetch("/",{cache:"reload"})

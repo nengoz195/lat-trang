@@ -1,53 +1,33 @@
 "use client"
 import {useEffect,useState,useRef} from "react"
-import {Editor,type Layer} from "./Bubbles"
-import AI,{KeyInput,clearKey} from "./AI"
 import {load,store,remove,reset,archive,getImage} from "./tools"
+import {sourceKey,unique} from "./unique"
 type Chapter={name:string,url:string}
 if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{})
 import {BookOpen,Link2,History,X,Sun,Moon,Settings2,BookOpenText,ChevronLeft,ChevronRight,RotateCw} from "lucide-react"
 const base="https://tuthienbao.com/forum/showthread.php?t="
 type Book={offline?:boolean,cover?:string,preview?:string,title:string,url:string,images:string[]}
 type Entry={title:string,url:string,pos:number,cover?:string,total?:number,offline?:boolean}
-function Scan({src,mode,index,ink}:{ink?:string,src:string,mode:string,index:number}){
+function Scan({src,mode,index}:{src:string,mode:string,index:number}){
  const [w,set]=useState(0),[failed,fail]=useState(false),[retry,bump]=useState(0)
  const half=w>1&&mode!=="full"
  return <article data-i={index} style={{minHeight:w?0:"65vh"}}>
  {failed?<button onClick={()=>{fail(false);bump(retry+1)}}><RotateCw/> Thử lại ảnh {index+1}</button>:
- <><div className={"pageLayer "+(half?"half "+mode:"")}><img key={retry} loading="lazy" referrerPolicy="no-referrer" alt={"Ảnh "+(index+1)} src={src} onError={()=>fail(true)} onLoad={e=>{let i=e.currentTarget;set(i.naturalWidth/i.naturalHeight)}}/>{ink&&<img className="ink" alt="" src={ink}/>}</div>
- {half&&<div className={"pageLayer half "+(mode==="left"?"right":"left")}><img src={src} alt="Nửa sau" referrerPolicy="no-referrer"/>{ink&&<img className="ink" alt="" src={ink}/>}</div>}</>}
+ <><div className={"pageLayer "+(half?"half "+mode:"")}><img key={retry} loading="lazy" referrerPolicy="no-referrer" alt={"Ảnh "+(index+1)} src={src} onError={()=>fail(true)} onLoad={e=>{let i=e.currentTarget;set(i.naturalWidth/i.naturalHeight)}}/></div>
+ {half&&<div className={"pageLayer half "+(mode==="left"?"right":"left")}><img src={src} alt="Nửa sau" referrerPolicy="no-referrer"/></div>}</>}
  </article>
 }
 export default function Home(){
- const [url,setUrl]=useState(""),[book,show]=useState<Book|null>(null),[past,save]=useState<Entry[]>([]),[busy,wait]=useState(false),[error,msg]=useState(""),[pos,go]=useState(0),[light,theme]=useState(false),[mode,change]=useState("left"),[options,toggle]=useState(false),[hide,focus]=useState(false)
+ const [url,setUrl]=useState(""),[book,show]=useState<Book|null>(null),[past,save]=useState<Entry[]>([]),[busy,wait]=useState(false),[error,msg]=useState(""),[pos,go]=useState(0),[light,theme]=useState(false),[normalMode,change]=useState("full"),[options,toggle]=useState(false),[hide,focus]=useState(false)
+ const [driveMode,setDriveMode]=useState("full")
+ const isDrive=book?.url.startsWith("https://drive.google.com/")
+ const mode=isDrive?driveMode:normalMode
  const [chapters,listChapters]=useState<{url:string,name:string}[]>([])
- const start=useRef(0)
- const [keys,setKeys]=useState(false)
- const [ai,setAI]=useState<number|null>(null),[status,report]=useState(""),[downloading,down]=useState(false)
- const [layers,renderLayers]=useState<Record<number,Layer>>({})
- const [original,seeOriginal]=useState(false)
- const [editing,edit]=useState<number|null>(null)
- const live=useRef(new Map<number,string>())
- useEffect(()=>{
-   renderLayers({});edit(null);seeOriginal(false)
-   return ()=>{live.current.forEach(url=>URL.revokeObjectURL(url));live.current.clear()}
- },[book])
- useEffect(()=>{
-   if(ai===null&&editing===null)return
-   const old=document.body.style.overflow
-   document.body.style.overflow="hidden"
-   return ()=>{document.body.style.overflow=old}
- },[ai,editing])
- function applyLayer(num:number,layer:Layer){
-  const last=live.current.get(num)
-  if(last)URL.revokeObjectURL(last)
-  live.current.set(num,layer.image)
-  renderLayers(old=>({...old,[num]:layer}));setAI(null);seeOriginal(false);edit(null);focus(false)
-  
- }
+ const start=useRef(0), opening=useRef(false)
+ const [status,report]=useState(""),[downloading,down]=useState(false)
  const [auto,setAuto]=useState(true)
  const end=useRef<HTMLDivElement>(null)
- const index=chapters.findIndex(c=>c.url===book?.url)
+ const index=book?chapters.findIndex(c=>sourceKey(c.url)===sourceKey(book.url)):-1
  const next=index>=0?chapters[index+1]:undefined
  const previous=index>0?chapters[index-1]:undefined
  const locked=busy||downloading
@@ -62,16 +42,16 @@ export default function Home(){
   return ()=>{ahead.length=0}
  },[pos,book])
  useEffect(()=>{
-   if(!auto||!next||!end.current||locked||ai!==null||editing!==null||status||book?.preview)return
+   if(!auto||!next||!end.current||locked||status||book?.preview)return
    let touched=false
    const check=()=>{
-    if(touched||document.querySelector("article button")||!end.current||window.scrollY<10||end.current.getBoundingClientRect().top>innerHeight-35)return
+    if(touched||document.querySelector("article button")||!end.current||!document.querySelector<HTMLImageElement>("article:last-child img")?.naturalWidth||window.scrollY<10||end.current.getBoundingClientRect().top>innerHeight-35)return
     touched=true;open(next.url,chapters,true)
    }
    window.addEventListener('scroll',check)
    return ()=>window.removeEventListener('scroll',check)
- },[book,next,auto,locked,ai,editing,status])
- function leave(){setAI(null);report("");show(null)}
+ },[book,next,auto,locked,status])
+ function leave(){report("");show(null)}
  async function importZip(file:File){
   msg("");wait(true);notify("Đang mở tệp…")
   const list:Chapter[]=[]
@@ -108,11 +88,12 @@ export default function Home(){
  async function walk(data:any,parent:string){
   const result:Chapter[]=[],seen=new Set<string>()
   async function visit(node:any,prefix:string,url:string){
-   if(seen.has(url))return
+   if(seen.has(sourceKey(url)))return
    if(seen.size>=250)throw Error("Quá 250 thư mục. Hãy chọn một tập nhỏ hơn.")
-   seen.add(url)
+   seen.add(sourceKey(url))
    if(node.images?.length)result.push({url,name:prefix||node.title})
-   for(const c of node.links||[]){
+   for(const c of unique<Chapter>(node.links||[],c=>c.url)){
+    if(seen.has(sourceKey(c.url)))continue
     const name=prefix?prefix+" / "+c.name:c.name
     if(c.url.includes("/file/")){result.push({name,url:c.url});continue}
     notify("Đang quét · "+name)
@@ -124,13 +105,13 @@ export default function Home(){
    }
   }
   await visit(data,"",parent)
-  return result
+  return unique(result,c=>c.url)
  }
- useEffect(()=>{try{const v=JSON.parse(localStorage.latTrang||"[]");if(Array.isArray(v))save(v);theme(localStorage.theme==="light");change(localStorage.readMode||"left")}catch{}},[])
+ useEffect(()=>{try{const v=JSON.parse(localStorage.latTrang||"[]");if(Array.isArray(v))save(v);theme(localStorage.theme==="light");change(localStorage.readModeV2||"full");setDriveMode(localStorage.driveMode||"full")}catch{}},[])
  const [notice,notify]=useState("")
  async function clearReader(){
    if(busy || !window.confirm("Xóa toàn bộ thư viện, ZIP, chương ngoại tuyến và vị trí đọc trên thiết bị này? Cài đặt đọc sẽ được giữ lại."))return
-   clearKey();wait(true);notify("");msg("");setUrl("");start.current=0;go(0);save([]);listChapters([])
+   wait(true);notify("");msg("");setUrl("");start.current=0;go(0);save([]);listChapters([])
    try{
      localStorage.removeItem("latTrang");await reset()
      if("caches" in window){
@@ -148,6 +129,8 @@ export default function Home(){
    finally{wait(false)}
  }
  async function open(input:string,queue?:Chapter[],advance=false){
+ if(opening.current)return
+ opening.current=true
  notify("")
  msg("");wait(true)
  try{
@@ -175,7 +158,7 @@ export default function Home(){
      target="https://drive.google.com/drive/folders/"+id+suffix
      data=await fetch("/api/drive?id="+id+(rk?"&resourcekey="+rk:""),{cache:"no-store"}).then(r=>r.json()).catch(()=>{throw Error("Không kết nối được Worker của Lật Trang.")})
      if(data.error)throw Error(data.error)
-     if(data.links?.length){
+     if(data.links?.length&&!queue){
        sequence=await walk(data,target)
        listChapters(sequence)
        if(!data.images.length){if(book)leave();setUrl(target);notify(data.title+" · Chọn chương bên dưới");return}
@@ -190,6 +173,8 @@ export default function Home(){
  }
  if(!data.preview&&!data.images?.length)throw Error(data.error||"Bài không có ảnh.")
  if(!sequence.length&&chapters.some(c=>c.url===target))sequence=chapters
+ sequence=unique<Chapter>(sequence,c=>c.url)
+ data.images=unique<string>(data.images,s=>s)
  if(sequence.length){listChapters(sequence);await store("queue:"+target,sequence)}
  else listChapters([])
  const label=sequence.find((c:Chapter)=>c.url===target)?.name
@@ -201,7 +186,7 @@ export default function Home(){
  }else data.cover=data.images[0]
  go(start.current);setUrl("");show({...data,url:target});focus(false);toggle(false)
  }catch(e){const reason=e instanceof TypeError?"Không mở được nguồn. Kiểm tra link hoặc kết nối mạng.":(e as Error).message
- if(book){report(reason);setAuto(false)}else msg(reason)}finally{wait(false)}
+ if(book){report(reason);setAuto(false)}else msg(reason)}finally{opening.current=false;wait(false)}
  }
  function jump(n:number){const el=document.querySelectorAll('article')[n];if(el){el.scrollIntoView();go(n)}}
  useEffect(()=>{
@@ -217,8 +202,7 @@ export default function Home(){
  useEffect(()=>{if(past.length)try{localStorage.latTrang=JSON.stringify(past)}catch{msg("Bộ nhớ lịch sử đã đầy.")}},[past])
  const lightBtn=<button aria-label="Đổi sáng tối" onClick={()=>{theme(!light);try{localStorage.theme=light?"dark":"light"}catch{}}}>{light?<Moon/>:<Sun/>}</button>
  return <main className={light?"day":""}>
- {!book?<div className="home"><header><b><BookOpen/> Lật Trang</b><div className="row"><button className="ai" onClick={()=>setKeys(true)}>API key</button>{lightBtn}</div></header>
- {keys&&<div className="shade"><div className="panel" role="dialog" aria-label="Cài đặt Gemini"><KeyInput/><button className="cta" style={{marginTop:16,width:"100%"}} onClick={()=>setKeys(false)}>Xong</button></div></div>}
+ {!book?<div className="home"><header><b><BookOpen/> Lật Trang</b><div className="row">{lightBtn}</div></header>
  <div className="hero"><section><small>TUTHIENBAO · DRIVE · ZIP / CBZ</small><h1>Đọc truyện<br/>từng <em>trang đơn.</em></h1>
  <p>Dán link TuThienBao hoặc Google Drive. Với Drive, chọn thư mục ảnh, thư mục chương hoặc tệp PDF được chia sẻ bằng liên kết.</p>
  <form onSubmit={e=>{e.preventDefault();open(url)}}><label><Link2/><input aria-label="Link truyện" placeholder="Dán link Drive hoặc TuThienBao" autoComplete="off" onFocus={e=>e.target.select()} value={url} disabled={busy} onChange={e=>{notify("");msg("");listChapters([]);setUrl(e.target.value)}}/>{url&&<button type="button" aria-label="Xóa link" disabled={busy} onClick={()=>{setUrl("");msg("")}}><X/></button>}</label>
@@ -234,15 +218,12 @@ export default function Home(){
  {!!x.total&&<progress max={x.total} value={x.pos+1}/>}</button>)}</div></aside>}</div>:
  book.preview?<div className="reader"><header><button aria-label="Quay lại" onClick={()=>show(null)}><ChevronLeft/></button><b>{book.title}</b><a style={{color:"inherit",whiteSpace:"nowrap"}} href={book.url} target="_blank" rel="noreferrer">Mở Drive</a></header><iframe title="Xem tệp Drive" style={{position:"fixed",inset:"56px 0 0",width:"100%",height:"calc(100dvh - 56px)",border:0}} src={book.preview} allowFullScreen/></div>:
  <div className="reader">
- {ai!==null&&<AI apply={(layer,manual)=>{applyLayer(ai,layer);if(manual)edit(ai)}} src={book.images[ai]} n={ai+1} mode={mode} close={()=>setAI(null)}/>}
- {editing!==null&&layers[editing]&&<Editor src={book.images[editing]} items={layers[editing].items} apply={l=>applyLayer(editing,l)} close={()=>edit(null)}/>}
- {!hide&&layers[pos]&&<div className="bubbleTools"><button onClick={()=>seeOriginal(!original)}>{original?"Bản dịch":"Ảnh gốc"}</button><button onClick={()=>edit(pos)}>Sửa thoại</button></div>}
  {(status||busy)&&<div className="toast" onClick={()=>!locked&&report("")}>{status||"Đang mở chương…"}</div>}
- {!hide&&<><header><button aria-label="Quay lại" disabled={locked} onClick={leave}><ChevronLeft/></button><b>{book.title}</b><button className="ai" disabled={locked} onClick={()=>setAI(pos)}>Dịch AI</button>{lightBtn}<button aria-label="Cách đọc" onClick={()=>toggle(!options)}><Settings2/></button></header>
- {options&&<nav>{["Trái trước","Phải trước","Nguyên ảnh"].map((v,i)=>{let m=["left","right","full"][i];return <button key={m} className={m===mode?"cta":""} onClick={()=>{change(m);toggle(false);requestAnimationFrame(()=>jump(pos));try{localStorage.readMode=m}catch{}}}>{v}</button>})}<button disabled={locked||past.find(x=>x.url===book.url)?.offline} onClick={download}>{past.find(x=>x.url===book.url)?.offline?"Đã lưu":"Lưu ngoại tuyến"}</button>
+ {!hide&&<><header><button aria-label="Quay lại" disabled={locked} onClick={leave}><ChevronLeft/></button><b>{book.title}</b>{lightBtn}<button aria-label="Cách đọc" onClick={()=>toggle(!options)}><Settings2/></button></header>
+ {options&&<nav>{["Trái trước","Phải trước",isDrive?"Cuộn liền":"Nguyên ảnh"].map((v,i)=>{let m=["left","right","full"][i];return <button key={m} className={m===mode?"cta":""} onClick={()=>{if(isDrive)setDriveMode(m);else change(m);toggle(false);requestAnimationFrame(()=>jump(pos));try{localStorage[isDrive?"driveMode":"readModeV2"]=m}catch{}}}>{v}</button>})}<button disabled={locked||past.find(x=>x.url===book.url)?.offline} onClick={download}>{past.find(x=>x.url===book.url)?.offline?"Đã lưu":"Lưu ngoại tuyến"}</button>
  <button onClick={()=>setAuto(!auto)}>Tự chuyển · {auto?"Bật":"Tắt"}</button></nav>}
  <footer><button disabled={!pos} aria-label="Ảnh trước" onClick={()=>jump(pos-1)}><ChevronLeft/></button><input aria-label="Đến ảnh" type="range" min="0" max={book.images.length-1} value={pos} onChange={e=>jump(+e.target.value)}/>Ảnh {pos+1}/{book.images.length}<button disabled={pos===book.images.length-1} aria-label="Ảnh sau" onClick={()=>jump(pos+1)}><ChevronRight/></button></footer></>}
- <div onClick={e=>{if(!(e.target as Element).closest("button"))focus(!hide)}}>{book.images.map((s,i)=><Scan ink={original?undefined:layers[i]?.image} key={book.url+s} src={s} index={i} mode={layers[i]?.items.some(v=>v.box[1]<500&&v.box[3]>500&&v.text.trim())?"full":mode}/>)}</div><div ref={end} className="row">
+ <div className={isDrive&&mode==="full"?"continuous":""} onClick={e=>{if(!(e.target as Element).closest("button"))focus(!hide)}}>{book.images.map((s,i)=><Scan key={book.url+s} src={s} index={i} mode={mode}/>)}</div><div ref={end} className="row">
  {previous&&<button disabled={locked} onClick={()=>open(previous.url,chapters,true)}>Chương trước</button>}
  {next&&<button className="cta" disabled={locked} onClick={()=>open(next.url,chapters,true)}>Chương sau</button>}</div>
  <button disabled={locked} onClick={leave}>Chọn truyện khác</button></div>}
